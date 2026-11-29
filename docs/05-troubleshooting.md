@@ -277,6 +277,30 @@ Android、macOS、TDesktop 用 `--preview` 导入，分别识别 72、42、37 �
 
 ---
 
+### 2026-11-29 四平台增量发布
+
+官方英文版本为 Android `v62186440`（SHA-256 `c505465e063f8541f9b9ebc38ac80ad24b3a0b4bf12770a20db7049ac05927bd`）、iOS `v22798446`（SHA-256 `adc38a807fd1a31e355e58e1cd3d7d8e41301fffc48ac7fbd31410d6c420242b`）、TDesktop `v6319209`（SHA-256 `acd9bb50ff742c94b913f17019949f8fcf62a8f81bbfc0b50a7527bdbd0f07db`）、macOS `v2503702`（SHA-256 `143d36176ce7a0402723f2ee24209f9a51e876c9a539fe7064b92e779e307475`）。本轮审校新增 556 个资源、原文变化 31 个，Android 另有 1 个资源已从官方英文移除；按中文实际使用的复数分支计为 442 个有效词条。主要更新内容为 iOS 与 Android 端侧语音转写与听写（`SpeechToText*`）、iOS 动态视频自动字幕与 AI 自动重写、TDesktop 链上礼物出价与交易详情及动态限额、macOS `voice chat` → `video chat` 同步改写。四平台均使用 `upload.py` 上传 `build_strings.py` 生成的上传文件，上传前导出线上包作为回滚备份，上传后等待新版本导出并逐条核验。
+
+| 平台 | 本轮审校资源（含复数） | 本轮中文有效词条 | 导入识别修改 | 实际保存 | 本轮已有且一致 | 保存后导入残留 |
+|---|---:|---:|---:|---:|---:|---:|
+| Android | 57 | 52 | 111 | 39 | 25 | 72 |
+| iOS | 70 | 65 | 140 | 65 | 0 | 75 |
+| TDesktop | 450 | 315 | 351 | 314 | 1 | 37 |
+| macOS | 10 | 10 | 52 | 10 | 0 | 42 |
+
+四平台本轮中文有效词条全部与上传文件一致，未生效 0 条；本轮以外导出变化 0 条。Android 52 条有效词条中，13 条因仅原文拼写微调沿用旧译、12 条基础简中回退恰好与精修译文一致（因此“上传前已一致”共 25 条，其中后 12 条本轮作为自定义译文保存，连同其余 27 条共实际保存 39 条）。TDesktop 1 条仅大小写变化沿用旧译（`lng_settings_saved_music_privacy`）上传前已一致，其余 314 条均实际保存。各平台残留清单经连续两次提交重导均无变化，数量与 key 集合和此前记录的固定残留（Android 72、iOS 75、TDesktop 37、macOS 42）完全一致，且不含本轮词条。
+
+| 平台 | 上传前版本 | 上传前导出 SHA-256 | 最终线上版本 | 最终导出 SHA-256 |
+|---|---|---|---|---|
+| Android | `v62030289` | `98289f4be3f26c0545499957659a0d075632e3bae0372d45c5987ec4e1dcbf4d` | `v62427992` | `d3aa41342f245861ccfde312a41251ac711017814eb588916f13eeb9b688b40b` |
+| iOS | `v22666453` | `02ca3d84ad1e0e590912d8c01c2787d067344b679ad3dba79f85ec45dec51cc6` | `v22946661` | `6f1c5ad6d225f7d13f5d96f929e0fd146ad195738690beed577e15cf0611d186` |
+| TDesktop | `v6161776` | `7c78f99430a22031b4cd37403f8d4f4c52be3a74244d5ddb9c3655a2065a08c0` | `v6329922` | `ac4c4d6fa4ada41355f508f1f2dcbd9fa740108542dfdff3d018cb7e9c1b8e94` |
+| macOS | `v2482028` | `0d7ac70285c0f57876a43c1c93d42752685c00b27d643cd6d36f0ef02523600a` | `v2508730` | `e5a447552789dfe831196f01bdebc75ffd150b35be66c49755d540b41a54a4d6` |
+
+业务备份保存在本轮各平台历史归档的 `online-before-upload.json`。首次预览期间网站曾短暂返回 HTTP 500，稍后自动恢复正常。应用链接仍为 [简体中文（精修版）](https://t.me/setlanguage/zhcn1ainbo)，实际客户端显示仍待验收。上传前后的下载原件及 `data/*/raw/` 复制件均已清理。
+
+---
+
 ## Base Language 选择
 
 **必须选 Simplified Chinese (zh-hans)，不要选 English**。原因：
