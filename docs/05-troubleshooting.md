@@ -301,6 +301,54 @@ Android、macOS、TDesktop 用 `--preview` 导入，分别识别 72、42、37 �
 
 ---
 
+### 2026-12-04 四平台增量发布
+
+官方英文版本为 Android `v62603769`（SHA-256 `0eb08a787c7330271fb8d1b40850d66c92e02affdb00c2fbed239cb2bc9fc9ba`）、iOS `v23040654`（SHA-256 `10934f0eb7ef841122cd5a9e7a3be0641a0fb8fb4bbcae09079eb0f69614b549`）、TDesktop `v6337314`（SHA-256 `3b84301d20d7e66070377fa48a869794d703c6b3bd006d0ebc60bea72152da8c`）、macOS `v2518519`（SHA-256 `f2a0d21b01e8368d88d11722ef40e111eae48252f1c66b72cd9cdfe8d654d30d`）。本轮审校新增 404 个资源、原文变化 17 个，移除 0 个；按中文实际使用的复数分支计为 405 个有效词条。主要更新内容为 iOS、TDesktop 与 Android 的 Gram 质押（`Wallet.Staking.*` / `lng_wallet_staking_*` / `WalletStaking*`）、语音转写与字幕、新闻流与广告介绍（`AdsInfo`）、Android 礼物 Gram 付款与系列筛选，以及 macOS `TON` → `GRAM` 货币代码与扫码登录提示改写。二审共修正 3 处（TDesktop 2 处、Android 1 处）；macOS `normalize.py` dry-run 命中 1 条含 `{blocked: ...}` 代码字面量，保持原样未应用。四平台均使用 `upload.py` 上传 `build_strings.py` 生成的上传文件，上传前导出线上包作为回滚备份，上传后等待新版本导出并逐条核验。
+
+| 平台 | 本轮审校资源（含复数） | 本轮中文有效词条 | 导入识别修改 | 实际保存 | 本轮已有且一致 | 保存后导入残留 |
+|---|---:|---:|---:|---:|---:|---:|
+| iOS | 72 | 72 | 145 | 70 | 2 | 75 |
+| TDesktop | 158 | 158 | 193 | 156 | 2 | 37 |
+| Android | 181 | 166 | 238 | 166 | 3 | 72 |
+| macOS | 10 | 9 | 48 | 6 | 3 | 42 |
+
+四平台本轮中文有效词条全部与上传文件一致，未生效 0 条；本轮以外导出变化 0 条。iOS 2 条与 TDesktop 2 条、macOS 3 条因仅美英拼写微调（`cancelled` → `canceled` / `Cancelling` → `Canceling`）沿用旧译而上传前已一致；macOS 另有 `StarsSubscriptionsActions.Months_one` 属非 `_other` 复数分支，不计入中文有效词条。Android 上传前已一致 3 条（基础简中回退恰好与精修译文一致），本轮仍作为自定义译文全部保存（共 166 条）。各平台残留清单经连续两次提交重导均无变化，数量与 key 集合和此前记录的固定残留（Android 72、iOS 75、TDesktop 37、macOS 42）完全一致，且不含本轮词条。
+
+| 平台 | 上传前版本 | 上传前导出 SHA-256 | 最终线上版本 | 最终导出 SHA-256 |
+|---|---|---|---|---|
+| iOS | `v22946661` | `795e4cc40e17f2a0d0eb0af65a473911388e5f5bb03e2a917bcda89cee863539` | `v23239467` | `2e5c072d6bfa0bcce60c0d0ef746551aed22af3ede3aba2a5c1556dde736d1c6` |
+| TDesktop | `v6329922` | `2280a1e7876d6bcea541b2e1012e590d8d285922c6701641a1a431b1a5cc2da2` | `v6349410` | `566c577f3fe9e6e8a3c7fca10b040196b9fe58c31f7fb09e48ba2e18610f73cc` |
+| Android | `v62427992` | `ef65e8691f21ded17455a313a5cb73db20e9ce9e762677bce0a39a70b97b31d2` | `v62605489` | `9e95d07f84b6bf66a68013db7cc528b970cd490cefabc1d5e80c085ae3becb5a` |
+| macOS | `v2508730` | `e5a447552789dfe831196f01bdebc75ffd150b35be66c49755d540b41a54a4d6` | `v2519112` | `d7688a885878945d2ef672d735c93ec38f32b7bbaf325016333b6828675e788d` |
+
+业务备份保存在本轮各平台历史归档的 `online-before-upload.json`。上传期间网站偶发瞬时 HTTP 500 或 `importFile` `Server error`，重试后均顺利完成并导出核验。应用链接仍为 [简体中文（精修版）](https://t.me/setlanguage/zhcn1ainbo)，实际客户端显示仍待验收。上传前后的下载原件及 `data/*/raw/` 复制件均已清理。
+
+---
+
+### 2026-12-13 四平台增量发布
+
+官方英文版本为 Android `v62778961`（SHA-256 `b2cce5b4d16cd91df8a03a022db47849fac80f1d6e9e42392357009c151147c0`）、iOS `v23484234`（SHA-256 `5e3cb59818b4d62f8ad845499ee50c5ffdf8d8b669621a5b3f300bf8278f6e7b`）、TDesktop `v6420491`（SHA-256 `32bdf2ff7e1ccb298c2a4e5ff561f42fff8a28a7480a8bfc9824eeda4ee48ad6`）、macOS `v2526751`（SHA-256 `5d51deebc9771f114efc0ddcaffc1c4417d0f3d654e492599e3d7531f0eb25ec`）。本轮审校新增 211 个资源、原文变化 266 个，移除 0 个，另定向修订既有译文 9 个；按中文实际使用的复数分支计为 293 个有效词条。原文变化主要是官方把 `emoji pack` / `pack` 统一改称 `emoji set` / `set`，中文“表情包 / 贴纸包”译法不变，准确的旧译直接沿用。新增内容为新闻设置、来源与帖子翻译（iOS `News.Settings.*`、TDesktop `lng_news_*`、Android `NewsSettings*` / `NewsTranslat*`），iOS 实时字幕与 CarPlay，TDesktop 贴纸包创建与管理、用钱包中的 Gram 购买礼物、AI 聊天风格，以及 Android 转写分段。既有译文修订中，TDesktop 6 条（`lng_emoji_add_to_set`、`lng_emoji_already_in_set`、`lng_emoji_context_delete_sure`、`lng_emoji_group_set`、`lng_emoji_remove_group_set`、`lng_emoji_set_is_full`）与 macOS 1 条（`CustomEmojiSendActions.PremiumRequired`）把“表情集 / Emoji 包 / 表情符号包”统一为“表情包”；TDesktop 另有 2 条指表情图案样式（Mac、Android、Twemoji、JoyPixels），`lng_emoji_manage_sets` 改为“选择表情样式”，`lng_emoji_set_active` 改为“当前样式”。二审共修正 2 处（iOS、TDesktop 各 1 处）；macOS `normalize.py` 预演命中 1 条含 `{blocked: ...}` 代码字面量，保持原样。四平台均使用 `upload.py` 上传，上传前导出线上包作为回滚备份，上传后等待新版本导出并逐条核验。
+
+| 平台 | 本轮审校资源（含复数） | 本轮中文有效词条 | 导入识别修改 | 实际保存 | 本轮已有且一致 | 保存后导入残留 |
+|---|---:|---:|---:|---:|---:|---:|
+| iOS | 154 | 74 | 119 | 44 | 30 | 75 |
+| TDesktop | 162 | 117 | 145 | 108 | 9 | 37 |
+| Android | 139 | 86 | 121 | 49 | 37 | 72 |
+| macOS | 31 | 16 | 46 | 4 | 12 | 42 |
+
+既有译文修订在首次上传后单独写入：TDesktop 三次上传分别识别 137、43、39 条，macOS 两次分别识别 45、43 条；表中“导入识别修改”为实际保存与残留之和。四平台本轮中文有效词条全部与上传文件一致，未生效 0 条；本轮以外导出变化 0 条。“本轮已有且一致”均为英文改称 `set` 或仅调整标点、空格而沿用旧译的条目。各平台残留经连续两次提交重导均无变化，数量与此前记录的固定残留相同，且不含本轮词条。
+
+| 平台 | 上传前版本 | 上传前导出 SHA-256 | 最终线上版本 | 最终导出 SHA-256 |
+|---|---|---|---|---|
+| iOS | `v23239467` | `4894410619f9ba9f4b66e47e3837c42ac8442b5d8fbe2bca580a7befbd6a4bec` | `v23506406` | `4d3d806127c965ed84ff039186baeec268225b1fd399b321821f99ad6f2a3c3b` |
+| TDesktop | `v6349410` | `e1a71704733cc47fb50c8bf9dd07b7cb91e9c91cd80ecb7450050c3ffca93d2a` | `v6440416` | `6e3af336bed58e5c593ae628e45874fbf10c9737a00dc8adc8ae845fb5b99386` |
+| Android | `v62605489` | `2901a712ed6f0048201f10264f08243d13bb4b214ee8e8360713f514bad180ae` | `v62905045` | `bd21020d7909983520335e30972cfefd46cf138fdf4ccc2267310f92463bead8` |
+| macOS | `v2519112` | `d7688a885878945d2ef672d735c93ec38f32b7bbaf325016333b6828675e788d` | `v3031129` | `1ae2e28c30da2806ef912828fb46c01d1b2dc0b867d8da446ecfaa99eacc96e6` |
+
+业务备份保存在本轮各平台历史归档的 `online-before-upload.json`。导入预览期间网站多次瞬时返回 HTTP 500，间隔数秒重试后恢复正常。应用链接仍为 [简体中文（精修版）](https://t.me/setlanguage/zhcn1ainbo)，实际客户端显示仍待验收。上传前后的下载原件及 `data/*/raw/` 复制件均已清理。
+
+---
+
 ## Base Language 选择
 
 **必须选 Simplified Chinese (zh-hans)，不要选 English**。原因：
