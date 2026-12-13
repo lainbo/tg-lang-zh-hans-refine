@@ -46,7 +46,7 @@ python3 scripts/prepare_update.py ios \
 - 已有部分校验通过的旧分片需续跑：`python3 scripts/export_for_ai.py ios --repack`（脚本将已完成分片合并保留为 `part01`，仅把剩余未译条目重切为紧凑分片）
 
 输出产物：
-- `history/<时间>/`：旧 raw、parsed、work 文件与 dist 的归档；其中的下载原件及复制件在任务结束时清理。
+- `history/<时间>/`：旧 raw、parsed、work 文件与 dist 的归档；其中的下载原件及复制件在任务结束时清理。脚本只完整保留最近一份归档，更早的归档自动精简。
 - `merged.json`：当前全量英文基准。
 - `update.json`：英文来源文件名、SHA-256、备份位置、新增/变化/删除 key 与复用数量。
 - `translated.reused.json`：原文未变的已校验译文。
@@ -182,3 +182,5 @@ python3 scripts/export_for_ai.py ios
 单次规范化可复制 `translated.json.bak` 回 `translated.json` 后重新校验和打包。
 
 整轮回滚时，先另存当前状态，再将 `update.json` 所指归档内的 parsed、work、dist 分别恢复到对应平台目录。raw 中的下载资源已在任务结束时清理，英文基准以归档的 `parsed/en.json` 与 `work/merged.json` 为准。不要混用不同轮次的英文基准和最终译文。
+
+最近一份以外的归档已精简，只保留主文件、分片、审校记录与线上备份。恢复这类归档时，将其 `work/merged.json` 与 `work/translated.json` 放回平台 work 目录，运行 `python3 scripts/build_strings.py <platform>` 重新生成成品；英文基准以 `merged.json` 为准，翻译记忆可由前一份归档的这两个文件配对得到。

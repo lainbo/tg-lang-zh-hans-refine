@@ -100,7 +100,11 @@ python3 scripts/prepare_update.py ios --en /path/to/ios_en.strings [--chunk N]
 
 输出 `update.json`、全量 `merged.json`、`translated.reused.json`、`translation-memory.json`、增量 `to-translate.json`、原始分片 `to-translate.partNN.json`、预注入上下文的紧凑分层分片 `compact.partNN.json` 与 `.meta.json`、`compact-manifest.json` 及 `PROMPT.{md,fast.md,deep.md,review.md}`。只有英文完全未变的 key 会复用；英文改变和新增 key 进入审校；删除 key 不进入最终包。无变化时输出空审校集，仍可合并和打包。
 
-不传 `--chunk` 时默认采用分层切片上限（`fast=350` 组/片，`deep=120` 组/片）；显式传 `--chunk N` 时须为正整数，`deep` 取 `N`、`fast` 取 `3N`。来源文件名与 SHA-256 写入 `update.json`，历史保存在 `work/<p>/history/<时间>/`。旧英文与译文缺失或不匹配、新源为空、误下载其他平台时停止。
+不传 `--chunk` 时默认采用分层切片上限（`fast=350` 组/片，`deep=120` 组/片）；显式传 `--chunk N` 时须为正整数，`deep` 取 `N`、`fast` 取 `3N`。来源文件名与 SHA-256 写入 `update.json`，历史保存在 `work/<p>/history/<时间>/`。
+
+导出成功后精简本次归档以外的旧归档，删除：`dist/` 成品、`parsed/en.json`、与当前 `data/<p>/parsed/` 内容相同的参考数据，以及 `work/` 中的 `report.html`、`update-report.html`、`translated.reused.json` 和 `translation-memory.json`。这些内容可由归档的 `merged.json` 与 `translated.json`、前一份归档或当前参考数据得到，重建方法见 [恢复备份](02-workflow.md#恢复备份)。改写前的旧稿 `*.bak` 一并删除，其余文件不改动。
+
+旧英文与译文缺失或不匹配、新源为空、误下载其他平台时停止。
 
 脚本保留下载输入及安装到 raw 的资源，供本轮工作使用；任务结束时由维护者按 [下载资源清理规则](../AGENTS.md#维护铁律) 清理原件和复制件。下一轮使用保存的 `merged.json`、`translated.json` 与新下载的英文准备增量。
 

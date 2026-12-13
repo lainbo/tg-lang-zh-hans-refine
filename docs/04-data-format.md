@@ -368,7 +368,7 @@ python3 scripts/build_strings.py ios
 
 `added`、`changed`、`removed` 是 key 列表；示例数量仅展示字段。`archive` 相对当前平台 work 目录，内含旧 `raw/`、`parsed/`、`work/` 与 `dist/`。`reviewed_existing` 为可选字段，记录本轮额外审校的既有 key（如术语修订）；相应条目须从复用集合移入待审校集合，更新 `reused_count`。
 
-任务结束后，归档中的下载原件及复制件按 [下载资源清理规则](../AGENTS.md#维护铁律) 删除，`raw/` 可为空；旧英文和参考内容保留在 `parsed/` 及 `work/merged.json` 中。
+任务结束后，归档中的下载原件及复制件按 [下载资源清理规则](../AGENTS.md#维护铁律) 删除，`raw/` 可为空；旧英文和参考内容保留在 `parsed/` 及 `work/merged.json` 中。只有最近一份归档保持完整，更早的归档由 `prepare_update.py` 精简，英文基准以其 `work/merged.json` 为准。
 
 `upload.py` 首次提交前在 `archive` 目录写入 `online-before-upload.json`：上传前线上导出的 key→value 对象，按导出顺序，两空格缩进、保留中文原文。它是线上回滚备份，本轮已存在时不覆盖：
 

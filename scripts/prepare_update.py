@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""归档当前成果，安装已下载的官方源，只导出需要审校的增量。"""
+"""归档当前成果，安装已下载的官方源，只导出需要审校的增量，并精简更早的归档。"""
 from __future__ import annotations
 import argparse
 from datetime import datetime
+import filecmp
 import hashlib
 import json
 from pathlib import Path
@@ -14,6 +15,25 @@ from export_for_ai import main as export
 from import_from_ai import validate
 from merge import main as merge
 from parse_strings import main as parse
+
+
+# 可由本归档或前一份归档的 merged.json、translated.json 重新得到的 work 文件
+DERIVED_FILES = ("report.html", "update-report.html", "translated.reused.json", "translation-memory.json")
+
+
+def slim_archive(archive: Path, parsed: Path) -> int:
+    """删除旧归档中可重建的文件、改写前的 .bak 以及与当前参考数据相同的副本，返回删除的文件数。"""
+    files = {archive / "parsed" / "en.json", *(archive / "work").glob("*.bak")}
+    files.update(archive / "work" / name for name in DERIVED_FILES)
+    files.update(path for path in (archive / "dist").rglob("*") if path.is_file())
+    files.update(
+        path for path in (archive / "parsed").glob("*.json")
+        if (parsed / path.name).exists() and filecmp.cmp(path, parsed / path.name, shallow=False)
+    )
+    files = {path for path in files if path.exists()}
+    for path in files:
+        path.unlink()
+    return len(files)
 
 
 def main(platform: str, en_path: Path, chunk: int | None = None) -> None:
@@ -70,8 +90,10 @@ def main(platform: str, en_path: Path, chunk: int | None = None) -> None:
                        ("translation-memory.json", memory)):
         (work / name).write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     export(platform, chunk, review)
+    slimmed = sum(slim_archive(path, dirs["parsed"]) for path in archive.parent.iterdir() if path != archive)
     print(f"新增 {len(added)}，原文变化 {len(changed)}，移除 {len(removed)}，复用 {len(reused)}。")
     print(f"上一轮完整备份 → {archive}")
+    print(f"精简更早的归档：删除 {slimmed} 个冗余文件")
 
 
 if __name__ == "__main__":
