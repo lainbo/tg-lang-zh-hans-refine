@@ -12,6 +12,18 @@ Telegram 简体中文语言包精修工具链。以当前官方英文、功能�
 
 ## 日常增量更新
 
+默认使用合批更新，待译量较小的平台合成一个初译包和一个复核包：
+
+```bash
+python3 scripts/batch.py prepare    # 下载英文、比较、备份并导出 work/batch/compact.json
+python3 scripts/batch.py review     # 初译写出 reply.json 后：校验并导出 review.json
+python3 scripts/batch.py finish     # 复核写出 review-patch.json 后：合并、打包、上传并核验
+```
+
+对 Claude Code 等有文件权限的 AI 说“更新几个平台的翻译”即可，它会按 [AGENTS.md](AGENTS.md) 派发初译与复核。待译量超过合批上限的平台按下面的分片流程处理，最后仍用 `batch.py finish` 收尾。上传前需按下文配置登录 Cookie。
+
+### 分片流程（大批量平台）
+
 用 `download.py` 下载对应平台的官方英文（`.strings`，安卓为 `.xml`），无需登录。文件保存到系统下载目录并保留网站给出的版本号，脚本会提示它是否与上一轮英文相同，详见 [下载指引](docs/SOURCES.md)。有更新时将打印的路径传给 `prepare_update.py`，**保留现有英文基准、译文与成品，交给脚本先备份再替换**：
 
 ```bash
@@ -22,7 +34,7 @@ python3 scripts/prepare_update.py ios \
 
 脚本会把上一轮源文件、中间产物与成品归档到 `work/ios/history/<时间>/`，保存来源文件名和 SHA-256，比较新旧英文，并自动完成**复数折叠、同英文聚合、四端精修候选预注入（精确匹配、占位符安全投影与大小写不敏感提示）、变更词条旧译注入、同模块邻居 `context` 注入与复杂度分层切片**（常规片 `fast` 默认 ≤350 组，疑难片 `deep` 默认 ≤120 组），输出 `compact.partNN.json`、`compact.partNN.meta.json` 与 `compact-manifest.json`。其余未变译文保留在 `translated.reused.json`，旧英文与精修译文另存为 `translation-memory.json`。多平台同时更新时建议按规模由小到大串行执行，前序平台产出的新译文会自动进入后续平台的候选池。
 
-翻译 AI 按分片派发独立子代理：首轮并行读取对应档位的 `PROMPT.fast.md` 或 `PROMPT.deep.md` 与 `compact.partNN.json`，结合片内上下文直接输出短编号 JSON `reply.partNN.json`（确认候选写 `"="` / `"=1"`，微调沿用旧译写 `"=prev"`，独立新译写 `"译文"`，同英文组存在语境分歧时按 key 覆写）。每片完成后展开并校验：
+翻译 AI 按分片派发独立子代理：首轮并行读取对应档位的 `PROMPT.fast.md` 或 `PROMPT.deep.md` 与 `compact.partNN.json`，结合片内上下文直接输出短编号 JSON `reply.partNN.json`（采用第 1、第 2 个候选写 `"="` / `"=1"`，微调沿用旧译写 `"=prev"`，独立新译写 `"译文"`，同英文组存在语境分歧时按 key 覆写）。每片完成后展开并校验：
 
 ```bash
 python3 scripts/import_from_ai.py ios --part 1

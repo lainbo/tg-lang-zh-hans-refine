@@ -148,7 +148,7 @@
 ```
 
 合法取值：
-- `"="` 或 `"=0"`、 `"=1"` …：采用对应下标候选，`import_from_ai.py --part N` 按 `.meta.json` 自动展开为 `final`、`"source": "adopt"` 及 `"note": "adopt:<from>"`。
+- `"="`（同 `"=0"`，第 1 个候选）、`"=1"`（第 2 个候选）…：采用对应下标候选，`import_from_ai.py --part N` 按 `.meta.json` 自动展开为 `final`、`"source": "adopt"` 及 `"note": "adopt:<from>"`。
 - `"=prev"`：沿用该条的 `p_zh`，展开为 `"source": "adopt"` 与 `"note": "adopt:translation-memory"`。
 - 普通字符串 `"译文"`：独立新译，展开为 `"source": "fresh"`（译文字面量恰好匹配引用语法时用数组 `["=", "fresh"]`）。
 - 长度 2 或 3 的字符串数组 `["译文", "source"]` / `["译文", "source", "note"]`：显式指定合法 `source` 与可选备注。
@@ -162,10 +162,24 @@
 **位置**：`work/<p>/`
 
 - `translated-draft.partNN.json`：`export_for_ai.py --review` 留存的二审前不可变初译快照，确保补丁可幂等重放与完整回滚。
-- `review-plan.json`：记录 `total_keys`、`member_units`、`skipped_fast_adopt`（豁免二审的无风险常规精确复用组数）、`reviewed_units`、`flagged_units`（命中本地规则预检组数）、`parts_covered` 与 `review_parts`。
-- `review.partNN.json`：待二审条目集合（单行紧凑 JSON；分片路由与完整 key 列表存于同目录 `review.partNN.meta.json`，AI 无需读取）。顶层 `items` 以 `"R001"` 等编号索引，每项含 `k`、`en`、`zh` 及可选的 `one`、`p_en`、`p_zh`、`note`、`flags`（本地静态预检提示，命中项优先排在前部）。
+- `review-plan.json`：记录 `total_keys`、`member_units`、`skipped_fast_adopt`（豁免二审的无风险常规精确复用组数）、`skipped_swaps`（固定换词免二审的组数，如 `{"pack→set": 18}`）、`swap_samples`（换词代表的 `Rxxx` 编号）、`reviewed_units`、`flagged_units`（命中本地规则预检组数）、`parts_covered` 与 `review_parts`。
+- `review.partNN.json`：待二审条目集合（单行紧凑 JSON；分片路由与完整 key 列表存于同目录 `review.partNN.meta.json`，AI 无需读取）。顶层 `skipped_swaps` 与 `review-plan.json` 相同；`items` 以 `"R001"` 等编号索引，每项含 `k`、`en`、`zh` 及可选的 `one`、`p_en`、`p_zh`、`note`、`flags`（本地静态预检提示，命中项优先排在前部；`swap:旧词→新词` 表示该条是固定换词的代表）。
 - `review-patch.partNN.json`：二审 AI 输出的**差量补丁**。确认无误的编号省略不写，整片无问题输出 `{}`；需要修改的编号取值为 `"修正后译文"`（原 `source` 为 `adopt` 时自动转为 `rewrite_ref` 并将 `adopt:` 备注转为 `rewrite:`，其余保留原 `source`）、`["修正后译文", "source", "note?"]`，或针对多 key 组的对象局部修正 `{"<key>": "修正译文"}`（未列出 key 保持原草稿，可配合 `"*"`）。
 - `review-summary.json`：`import_from_ai.py --review` 基于初译快照重放全部补丁并全量复检通过后生成，汇总二审统计与全部 `patches` 明细，同时作为 `merge_parts.py` 的二审完成门禁凭据。
+
+---
+
+## `work/batch/` 合批文件
+
+**产自**：`batch.py`、初译与复核 AI 子代理
+
+- `compact.json`：合批初译包。条目字段与 `compact.partNN.json` 相同，`k` 与 `context` 前缀带平台名（如 `ios:Checkout.Name`），顶层以 `platforms` 列出平台。相同 `(en, one, p_en, p_zh)` 的条目跨平台聚合。
+- `reply.json`：初译回传，语法与 `reply.partNN.json` 相同；按 key 覆写时使用带平台前缀的 key。
+- `review.json` / `review-patch.json`：合批复核包与差量补丁，语法与对应的分片文件相同；按 key 修正时使用带平台前缀的 key。
+- `compact.meta.json` / `review.meta.json`：条目到各平台分片编号的映射，仅供脚本使用。
+- `PROMPT.md` / `PROMPT.review.md`：合批说明加上首个平台的 `PROMPT.deep.md` / `PROMPT.review.md`。
+- `state.json`：`platforms`（本批有变化的平台）、`batched`（进入合批包的平台）与 `uploaded`。`uploaded.<平台>` 记录上传前后的文件名与 SHA-256（`before`、`after`）、本轮有效词条数 `round`、线上一致数 `same`、上传前已一致数 `already_same`、网站识别修改数 `submitted`，以及未生效 `differ`、导入残留 `residual`、本轮以外变化 `others` 三份 key 清单。
+- `batch.log`：各子步骤的完整输出。
 
 ---
 

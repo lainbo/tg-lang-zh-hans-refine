@@ -264,6 +264,11 @@ def apply_review(platform: str) -> None:
             if rid not in items:
                 problems.append({"file": pf.name, "review_id": str(rid), "issue": "unknown_review_id"})
                 continue
+            if rid in plan["swap_samples"]:
+                raise SystemExit(
+                    f"{platform} 的固定换词代表 {rid}（{items[rid]['en']}）被修正，同类沿用旧译的条目须逐条复核。"
+                    "请加 --full 重新导出二审包。"
+                )
             info = items[rid]
             targets = _review_targets(info)
             if isinstance(val, dict):
@@ -357,6 +362,7 @@ def apply_review(platform: str) -> None:
         "total_keys": plan["total_keys"],
         "member_units": plan.get("member_units", plan.get("compact_units", 0)),
         "skipped_fast_adopt": plan["skipped_fast_adopt"],
+        "skipped_swaps": plan["skipped_swaps"],
         "reviewed_units": plan["reviewed_units"],
         "flagged_units": plan.get("flagged_units", 0),
         "patched_units": len(applied_patches),
@@ -365,7 +371,8 @@ def apply_review(platform: str) -> None:
     summary_path = work / "review-summary.json"
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
-        f"二审复核完成：复核 {plan['reviewed_units']} 组（免二审精确复用 {plan['skipped_fast_adopt']} 组），"
+        f"二审复核完成：复核 {plan['reviewed_units']} 组（免二审精确复用 {plan['skipped_fast_adopt']} 组、"
+        f"固定换词 {sum(plan['skipped_swaps'].values())} 组），"
         f"应用修正 {len(applied_patches)} 处 → {summary_path.relative_to(root)}"
     )
 

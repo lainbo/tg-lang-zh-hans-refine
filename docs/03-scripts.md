@@ -19,7 +19,25 @@ flowchart LR
     K --> L[upload]
 ```
 
-日常增量从 `download.py` 下载英文、`prepare_update.py` 归档并导出分片开始，之后与上图相同。
+日常增量默认使用 `batch.py`，它按上图顺序调用各脚本，并把小更新合成一个初译包和一个复核包。装不进合批包的平台从 `prepare_update.py` 导出的分片开始，之后与上图相同。
+
+---
+
+## `batch.py`
+
+**作用**：多平台合批更新入口。合并、拆分各平台的分片，其余处理调用原有脚本的函数完成。
+
+```bash
+python3 scripts/batch.py prepare [ios android ...]
+python3 scripts/batch.py review [--full]
+python3 scripts/batch.py finish [--preview]
+```
+
+- **`prepare`**：下载英文（默认全部平台），与 `merged.json` 逐条比较，内容相同即跳过；有变化的平台运行 `prepare_update.py` 并删除下载原件与 raw 副本。按 `compact_units` 从小到大累加，合计不超过 `MAX_UNITS`（300）的平台进入合批包，其余平台提示分片编号。上一批仍有平台未上传，或所选平台没有 `translated.json` 时拒绝执行。每次有效执行会清空 `work/batch/`。
+- **`review`**：校验 `reply.json` 的编号、候选引用与占位符，最多列出 20 个问题；通过后写出各平台 `reply.partNN.json`，依次运行 `import_from_ai.py --part` 与 `export_for_ai.py --review`，再合成 `review.json`。重跑会删除旧的 `review-patch.json`。`--full` 让固定换词条目也全部进入复核。
+- **`finish`**：把 `review-patch.json` 拆回各平台并运行 `import_from_ai.py --review`，再逐平台执行 `merge_parts`、`normalize`（只检查）、全量校验、两份报告、`build_strings` 与 `upload`。合批平台先处理。每个平台上传后立即写入 `state.json`，重跑时跳过。`--preview` 在网站导入预览后停止。
+
+屏幕只显示数量与异常；子步骤的完整输出写入 `work/batch/batch.log`，失败时显示原因或该步骤最后 8 行输出，并以非零状态退出。
 
 ---
 
@@ -38,6 +56,7 @@ flowchart LR
 - `resource_suffix(platform)` — 安卓返回 `.xml`，其他平台返回 `.strings`
 - `parse_resource(text, platform)` / `dump_resource(data, platform)` — 按平台解析或序列化 XML / `.strings`，保持相同 key→value 结构
 - `SITE` / `CUSTOM_LANG` — `https://translations.telegram.org` 与自定义语言包标识 `zhcn1ainbo`
+- `open_url(request, timeout)` — 请求网站并返回响应文件名与内容；HTTP 5xx 按 `RETRY_DELAYS`（5、10、20、40 秒）重试，仍失败时抛出原错误。`fetch_export` 与 `upload.py` 的全部请求共用
 - `fetch_export(lang, platform)` — 下载 `SITE/<lang>/<platform>/export`，返回响应头中带版本号的文件名和原始内容；导出无需登录，响应没有文件名（语言包或平台不存在）时退出
 
 **内部：**
@@ -131,7 +150,7 @@ python3 scripts/merge.py ios
 python3 scripts/export_for_ai.py ios                                      # 按默认分层上限导出 (fast=350, deep=120)
 python3 scripts/export_for_ai.py ios --fast-chunk 350 --deep-chunk 120    # 自定义分层分片大小
 python3 scripts/export_for_ai.py ios --repack                             # 保留已校验分片为 part01，剩余条目重切紧凑包
-python3 scripts/export_for_ai.py ios --review [--review-chunk 350]        # 导出二审差量复核包
+python3 scripts/export_for_ai.py ios --review [--review-chunk 350] [--full]  # 导出二审差量复核包
 ```
 
 **初译导出输出**：
@@ -152,7 +171,8 @@ python3 scripts/export_for_ai.py ios --review [--review-chunk 350]        # 导�
 - **复数折叠与同英文聚合**：同一词根在 `merged.json` 含主分支且至少有 2 个复数后缀时，按 `(占位符签名, 是否为变更条目)` 折叠为 1 条；共享相同 `(en, one_en, previous_en, previous_zh)` 的条目聚合为 1 个短编号审阅（支持回传时按 key 单独覆写语境差异）。
 - **四端记忆与上下文预注入**：扫描本端及另外三端最新精修译文，提供精确匹配、严格双射占位符安全投影（`[~来源]`，禁止静默参数换序）与大小写不敏感提示（`[ci|来源]`）候选 `c`（最多 3 条）；原文变更或定向重审项附上 `p_en`/`p_zh`；分片顶层 `context` 按功能前缀附带本端最多 3 条已译邻居。
 - **复杂度分层**：含 `previous_en`、含实际语境词的 `≥2` 占位符句子、无精确候选的单复数差异词条、多行或超长句、`>4` 词的条件/否定句或敏感业务长句归入 `deep`，其余归入 `fast`。总组数不超过 `deep_chunk` 时合并为单片。
-- **本地静态预检（`--review`）**：自动检查称呼“您”、ASCII 省略号、首尾多余空格、译文长度异常比例、高确定性术语表碰撞及本端同英文多译差异，结果写入 `flags`。仅对无 `flags` 且精确采用四端候选的 `fast` 非变更词条豁免二审。
+- **本地静态预检（`--review`）**：自动检查称呼“您”、ASCII 省略号、首尾多余空格、译文长度异常比例、高确定性术语表碰撞及本端同英文多译差异，结果写入 `flags`。无 `flags` 且精确采用四端候选的 `fast` 非变更词条豁免二审。
+- **固定换词免二审（`--review`）**：新旧英文只有逐词替换（无增删词、数字或符号变化）时提取替换词对，忽略大小写。某个词对在本平台本轮至少 3 组沿用旧译，且沿用组数不少于改译组数的 2 倍时，视为同义改名。全部词对都满足该条件、译文等于旧译且无 `flags` 的条目免二审；每个词对保留一条带 `swap:` 标记的代表。二审修正了代表时，`import_from_ai.py --review` 停止并要求加 `--full` 重新导出，`--full` 会关闭此规则。
 - 已有 `translated.part*.json` 且未加 `--repack` 时拒绝覆盖；加 `--repack` 时先逐片校验已有译文分片，通过后合并保留为 `part01` 并同步纳入候选索引，再将剩余未译 key 切为紧凑分片。
 
 ---
@@ -291,6 +311,7 @@ python3 scripts/upload.py ios [--preview]
 ```
 
 - 登录态：读取环境变量 `TG_TRANSLATIONS_COOKIE`，未设置时读取项目根目录 `.env` 中的 `TG_TRANSLATIONS_COOKIE=...`（值可加引号）。内容为已登录浏览器请求 translations.telegram.org 时的整段 `Cookie` 请求头。缺失或页面显示未登录时退出并提示。
+- 网站返回 HTTP 5xx 时自动重试，规则见 `_common.py` 的 `open_url`。
 - `--preview`：只导入上传文件，打印 `change`（修改）、`add`（新增）、`remove`（删除）、`restore`（恢复）四组数量，不备份也不提交。
 
 **流程**：

@@ -1,6 +1,26 @@
 # 02 · 完整操作流程
 
-## 日常增量维护（标准流程）
+## 日常增量维护：合批更新（默认）
+
+```bash
+python3 scripts/batch.py prepare             # 默认检查全部平台，也可指定 ios android 等
+# 初译子代理：读 work/batch/PROMPT.md 与 compact.json，写出 reply.json，再运行
+python3 scripts/batch.py review
+# 复核子代理：读 work/batch/PROMPT.review.md 与 review.json，写出 review-patch.json
+python3 scripts/batch.py finish --preview    # 可选：只看网站导入识别数量
+python3 scripts/batch.py finish
+```
+
+1. `prepare` 下载英文并与当前基准逐条比较；有变化的平台执行备份与导出，随后删除下载原件。待译量从小到大累加，合计不超过 300 组的平台合成一个初译包。
+2. `review` 校验 `reply.json`，拆回各平台分片并展开，再把各平台的复核条目合成 `review.json`。校验不通过时列出问题，修正 `reply.json` 后重跑。没有需要复核的条目时可直接收尾。
+3. `finish` 应用复核补丁，逐平台合并、规范化检查、全量校验、生成报告、打包、上传并核验。任一步失败即停止并显示原因；重跑时跳过已上传的平台。规范化只检查不改写，本轮译文命中规则时列出 key。
+4. 结果写入 `work/batch/state.json`，各步骤的完整输出在 `work/batch/batch.log`。
+
+收尾前要改译文，修改 `review-patch.json` 后重跑 `finish`。上传完成后的定向修订直接改 `translated.json`，重新校验、打包并运行 `upload.py`，不要重新合并分片。
+
+首次上传前需配置登录 Cookie，见 [上传与核验](#6-上传与核验)。某平台装不进合批包时，按下面第 3、4 步完成该平台的初译与二审，再运行 `batch.py finish`。
+
+## 大批量平台：分片流程
 
 多平台同时更新时，建议按待译规模由小到大**单平台串行**执行（如 `ios` → `tdesktop` → `android` → `macos`）。前序平台合并出新的 `translated.json` 后，下一平台运行导出脚本时会自动把刚产出的译文纳入跨端候选池，避免四端重复新译同一功能。
 
@@ -57,7 +77,7 @@ python3 scripts/prepare_update.py ios \
 ```
 
 短编号取值约定：
-- `"="` 或 `"=0"`、 `"=1"`：核对 key 所属业务模块与参数角色一致后，采用对应下标的候选 `c`；脚本自动展开为完整译文、`"source": "adopt"` 及 `"adopt:<platform>:<key>"` 备注。
+- `"="`（第 1 个候选，同 `"=0"`）、`"=1"`（第 2 个候选）：核对 key 所属业务模块与参数角色一致后，采用对应下标的候选 `c`；脚本自动展开为完整译文、`"source": "adopt"` 及 `"adopt:<platform>:<key>"` 备注。
 - `"=prev"`：仅用于英文微调条目，确认旧译 `p_zh` 在新英文下仍完全准确且占位符一致时沿用。
 - `"最终译文"`：独立新译（默认展开为 `"source": "fresh"`）。
 - `["最终译文", "source", "note"]`：基于候选/参考包改写（`rewrite_ref` / `rewrite_official`）或需要附加备注时使用（第 3 项备注可选）。
@@ -80,7 +100,7 @@ python3 scripts/export_for_ai.py ios --review
 ```
 
 - 脚本先为所有已校验初译分片留存不可变快照 `translated-draft.partNN.json`，并对术语表高确定性专名、称呼/省略号、首尾空白、长度比例与本端同英文多译差异做静态预检（命中项附 `flags` 置顶排序）。
-- 常规片（`fast`）中精确复用四端候选、非原文变更且未命中任何预检提示的词条自动豁免二审；其余所有新译、改写、投影/模糊候选复用、疑难词条及预检提示项导出为 `work/ios/review.partNN.json`（默认 ≤350 组/片，脚本映射存于 `.meta.json`）。若本轮全部词条均属豁免范围，脚本直接生成 `review-summary.json`。
+- 常规片（`fast`）中精确复用四端候选、非原文变更且未命中任何预检提示的词条自动豁免二审。英文只有固定换词、多数同类条目沿用旧译的词条也自动豁免，每种换词保留一条带 `swap:` 标记的代表；代表被修正时，脚本要求加 `--full` 重新导出完整复核包。其余所有新译、改写、投影/模糊候选复用、疑难词条及预检提示项导出为 `work/ios/review.partNN.json`（默认 ≤350 组/片，脚本映射存于 `.meta.json`）。若本轮全部词条均属豁免范围，脚本直接生成 `review-summary.json`。
 - 对每个 `review.partNN.json` 派发独立复核子代理，首轮并行读取 `work/ios/PROMPT.review.md` 与 `work/ios/review.partNN.json`，优先核查带 `flags` 的条目，再逐条核对主体、否定、条件边界、参数角色与术语一致性。
 - **差量输出 `work/ios/review-patch.partNN.json`**：确认无误的词条一律不输出；整片无问题直接输出 `{}`；仅对需修正项输出补丁（多 key 组支持只列出需要改动的 key）：
 
@@ -137,7 +157,7 @@ python3 scripts/upload.py ios
 1. 脚本导入打包生成的上传文件 `dist/<platform>/zh-Hans-custom.upload.strings`（安卓为 `.upload.xml`），详见 [上传文件只保留中文使用的复数分支](05-troubleshooting.md#上传文件只保留中文使用的复数分支)。先用 `--preview` 核对识别结果；修改数远多于本轮词条时，先检查上传文件的复数分支，不要提交。
 2. 提交前导出当前线上包，保存为本轮历史归档的 `online-before-upload.json`，并打印导出版本与 SHA-256。本轮已有备份时沿用，不覆盖。
 3. 提交网站识别的修改组（对应网页 **EDIT PHRASES → EDIT ALL**），再重新导入同一份文件。剩余修改仍在减少就继续提交；同一批 key 连续两次没有变化时停止，按 [上传停滞与残留判断](05-troubleshooting.md#上传停滞反复提交与停止条件) 核对平台限制。
-4. 有新写入时，脚本等待导出文件名出现新版本号（最长 15 分钟），再按 key 核验本轮词条，输出与上传文件一致、上传前已一致、仍不同或未导出、导入残留及本轮以外导出变化。超时或网站返回错误时脚本停止并显示原因，稍后重新运行即可。
+4. 有新写入时，脚本等待导出文件名出现新版本号（最长 15 分钟），再按 key 核验本轮词条，输出与上传文件一致、上传前已一致、仍不同或未导出、导入残留及本轮以外导出变化。网站返回 HTTP 5xx 时自动重试 4 次（间隔 5、10、20、40 秒）；仍失败、超时或返回其他错误时脚本停止并显示原因，稍后重新运行即可。
 5. 把脚本输出的版本、SHA-256、核验统计与残留清单写入 [上传记录](05-troubleshooting.md#验收与记录)。
 6. 在客户端打开语言包 Sharing Link 并检查实际显示。
 

@@ -2,6 +2,8 @@
 from __future__ import annotations
 import re
 import pathlib
+import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -9,6 +11,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLATFORMS = ("ios", "macos", "tdesktop", "android")
 SITE = "https://translations.telegram.org"
 CUSTOM_LANG = "zhcn1ainbo"
+# 网站偶发 HTTP 5xx，通常数秒后恢复；各次重试前的等待秒数
+RETRY_DELAYS = (5, 10, 20, 40)
 
 # 各平台复数后缀：(中文上传保留分支, 其余复数分支)
 PLURAL_SUFFIXES: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -46,14 +50,26 @@ def resource_suffix(platform: str) -> str:
     return ".xml" if platform == "android" else ".strings"
 
 
+def open_url(request: urllib.request.Request, timeout: int) -> tuple[str | None, bytes]:
+    """请求网站，返回响应文件名和内容；遇到 HTTP 5xx 时按 RETRY_DELAYS 重试。"""
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as resp:
+                return resp.headers.get_filename(), resp.read()
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or delay is None:
+                raise
+            print(f"网站返回 HTTP {error.code}，{delay} 秒后重试")
+            time.sleep(delay)
+
+
 def fetch_export(lang: str, platform: str) -> tuple[str, bytes]:
     """下载语言包某平台的导出文件，返回带版本号的文件名和原始内容；导出无需登录。"""
     url = f"{SITE}/{lang}/{platform}/export"
-    with urllib.request.urlopen(url, timeout=120) as resp:
-        name = resp.headers.get_filename()
-        if not name:
-            raise SystemExit(f"{url} 没有返回语言包文件，请检查语言包 {lang} 与平台 {platform}。")
-        return name, resp.read()
+    name, content = open_url(urllib.request.Request(url), 120)
+    if not name:
+        raise SystemExit(f"{url} 没有返回语言包文件，请检查语言包 {lang} 与平台 {platform}。")
+    return name, content
 
 
 def platform_dirs(platform: str) -> dict[str, pathlib.Path]:

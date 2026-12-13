@@ -5,15 +5,16 @@
 1. 复数折叠与同英文聚合: 同词根复数分支安全折叠，同英文词条合并审阅（支持按 key 单独覆写语境差异），导入时自动展开回全部原始 key
 2. 上下文与精修记忆预注入: 自动注入四端精修候选（精确匹配、占位符安全投影、大小写不敏感提示）、变更旧译文 previous_zh 及同功能前缀已译邻居
 3. 复杂度分层切片: 按语义复杂度切分为常规片 (fast, 默认 ≤350 组) 与疑难片 (deep, 默认 ≤120 组)，脚本映射元数据独立存入 .meta.json
-4. 本地规则预检与差量二审 (--review): 本地静态检查标记术语、格式与一致性风险；常规片精确复用的无风险词条免二审，其余词条导出紧凑复核包并仅输出修改补丁
+4. 本地规则预检与差量二审 (--review): 本地静态检查标记术语、格式与一致性风险；常规片精确复用、固定换词沿用旧译的无风险词条免二审，其余词条导出紧凑复核包并仅输出修改补丁
 
 用法:
   python3 scripts/export_for_ai.py ios                          # 按默认分层上限导出紧凑分片
   python3 scripts/export_for_ai.py ios --repack                 # 保留已校验分片，将剩余未译条目重切为紧凑分片
-  python3 scripts/export_for_ai.py ios --review                 # 初译校验全部通过后，导出二审差量复核包
+  python3 scripts/export_for_ai.py ios --review [--full]        # 初译校验全部通过后，导出二审差量复核包；--full 让固定换词条目也全部进入复核
 """
 from __future__ import annotations
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -43,6 +44,11 @@ _SENSITIVE_KEY_RE = re.compile(
     r"payment|refund|withdraw|fee|commission|secret|recovery)",
     re.IGNORECASE,
 )
+
+_SWAP_TOKEN_RE = re.compile(r"[A-Za-z']+|\s+|.", re.DOTALL)
+# 固定换词免二审的门槛：沿用旧译的组数下限，以及沿用组数与改译组数的最小倍数
+SWAP_MIN_KEPT = 3
+SWAP_KEPT_RATIO = 2
 
 # 本地二审静态预检用的高确定性术语规则（仅含无跨模块歧义的专名与功能名）
 _STRICT_GLOSSARY_RULES: tuple[tuple[re.Pattern[str], str, str, re.Pattern[str] | None], ...] = (
@@ -104,9 +110,9 @@ PROMPT_FAST_HEADER = """# 常规分片（fast）初译指令
 
 当前处理的 `compact.partNN.json` 为**常规分片**（短按钮、标题、状态词或已有跨端候选）：
 1. **基于片内上下文直接完成**：同模块参考已内联在顶层 `context` 与条目的 `c` 中，**不要读取 `.meta.json` 或外部大文件**，单轮直接写出对应的 `reply.partNN.json`。
-2. **核对语境再复用**：有候选 `c` 时，核对 `k` 所属功能模块（警惕同词不同义，如礼物 `Model` 为“款式”，AI `AgentModel` 为“模型”；结账 `NAME` 为“姓名”，智能体 `NAME` 为“名称”；`[~...]` 为占位符投影，`[ci|...]` 为大小写不敏感匹配）。适用时直接输出 `"="`（或 `"=1"`）；同英文多 key 组若个别 key 语境不同，用 `{"*": "默认译文", "特殊Key": "特殊译文"}` 分别处理。
+2. **核对语境再复用**：有候选 `c` 时，核对 `k` 所属功能模块（警惕同词不同义，如礼物 `Model` 为“款式”，AI `AgentModel` 为“模型”；结账 `NAME` 为“姓名”，智能体 `NAME` 为“名称”；`[~...]` 为占位符投影，`[ci|...]` 为大小写不敏感匹配）。适用时直接输出 `"="`（第 1 个候选；第 2、3 个候选写 `"=1"`、`"=2"`）；同英文多 key 组若个别 key 语境不同，用 `{"*": "默认译文", "特殊Key": "特殊译文"}` 分别处理。
 3. **输出纯 JSON 对象**（顶层键与 `items` 短编号完全一致，不加代码块）：
-   - 采用候选：`"001": "="` 或 `"001": "=1"`
+   - 采用候选：`"001": "="`（第 1 个）或 `"001": "=1"`（第 2 个）
    - 独立新译：`"002": "最终译文"`
    - 改写或附注：`"003": ["最终译文", "rewrite_ref", "来源与理由"]`
    - 组内分歧覆写：`"004": {"*": "名称", "Checkout.Name": "姓名"}`
@@ -123,7 +129,7 @@ PROMPT_DEEP_HEADER = """# 疑难分片（deep）精译指令
    - **条件与否定**：完整保留 `not`、`unless`、`except`、`only`、`without` 等限定条件及不可逆后果。
    - **同英文多 key 组**：逐一核对 `k` 列表中各 key 的所属模块，若存在语境差异用 `{"*": "默认译文", "特殊Key": "特殊译文"}` 分别给出译文。
 3. **输出纯 JSON 对象**写入 `reply.partNN.json`（顶层键与 `items` 短编号完全一致，不加代码块）：
-   - 采用候选：`"001": "="`（或 `"=1"`、 `"=prev"`）
+   - 采用候选：`"001": "="`（第 1 个候选）、`"=1"`（第 2 个候选）；沿用旧译：`"=prev"`
    - 独立新译：`"002": "最终译文"`
    - 改写或附注：`"003": ["最终译文", "rewrite_ref", "来源与理由"]`
 """
@@ -132,6 +138,7 @@ PROMPT_REVIEW_HEADER = """# 二审差量复核指令（只输出修改补丁）
 
 你是独立的第二遍语义与一致性审校者。输入 `review.partNN.json` 包含已完成结构校验的初译草稿 `zh`（同目录的 `.meta.json` 仅供脚本使用，无需读取）。
 常规分片中精确采用四端精修候选且未命中本地风险规则的词条已自动豁免，当前列表均为**新译、改写、投影/模糊候选复用、疑难词条或命中预检提示的词条**。
+顶层 `skipped_swaps` 列出本轮多数条目沿用旧译的固定换词（如 `pack→set`）及省略的组数；每种换词保留一条带 `swap:` 标记的代表。若换词改变了含义、旧译不再适用，请修正这条代表，脚本会据此要求导出完整复核包。
 
 ## 复核重点
 
@@ -156,7 +163,7 @@ PROMPT_REVIEW_HEADER = """# 二审差量复核指令（只输出修改补丁）
 """
 
 
-def _dump_compact_json(payload: dict) -> str:
+def dump_compact_json(payload: dict) -> str:
     """顶层分行、context 与 items 每条单行紧凑序列化，兼顾可读性与紧凑性。"""
     lines: list[str] = ["{"]
     top_keys = list(payload.keys())
@@ -589,6 +596,49 @@ def _lint_draft(en: str, zh: str, same_en_variants: dict[str, list[str]]) -> lis
     return flags
 
 
+def _word_swaps(old: str, new: str) -> frozenset[tuple[str, str]]:
+    """新旧英文只有逐词替换时返回替换词对；有增删词、数字或符号变化时返回空集。"""
+    old_tokens, new_tokens = _SWAP_TOKEN_RE.findall(old), _SWAP_TOKEN_RE.findall(new)
+    if len(old_tokens) != len(new_tokens):
+        return frozenset()
+    diff = [(a, b) for a, b in zip(old_tokens, new_tokens) if a != b]
+    if not all(a[0].isalpha() and b[0].isalpha() for a, b in diff):
+        return frozenset()
+    return frozenset((a.lower(), b.lower()) for a, b in diff if a.lower() != b.lower())
+
+
+def _stable_swaps(units: list[tuple[frozenset[tuple[str, str]], bool]]) -> set[tuple[str, str]]:
+    """units 为 (替换词对, 是否沿用旧译)；返回多数条目沿用旧译、可视为同义改名的词对。"""
+    kept, rewritten = Counter(), Counter()
+    for swaps, is_kept in units:
+        (kept if is_kept else rewritten).update(swaps)
+    return {s for s, n in kept.items() if n >= SWAP_MIN_KEPT and n >= SWAP_KEPT_RATIO * rewritten[s]}
+
+
+def compact_item(keys: list[str], group: dict, plural: bool) -> dict:
+    """初译输入包中的单个条目。"""
+    item: dict = {"k": keys[0] if len(keys) == 1 else keys, "en": group["en"]}
+    if plural:
+        item["p"] = 1
+    for name, source in (("one", "one_en"), ("p_en", "previous_en"), ("p_zh", "previous_zh")):
+        if source in group:
+            item[name] = group[source]
+    if group["candidates"]:
+        item["c"] = [_format_candidate_hint(c) for c in group["candidates"]]
+    return item
+
+
+def review_item(keys: list[str], entry: dict) -> dict:
+    """二审复核包中的单个条目。"""
+    item: dict = {"k": keys[0] if len(keys) == 1 else keys, "en": entry["en"], "zh": entry["zh"]}
+    for name, source in (("one", "one_en"), ("p_en", "previous_en"), ("p_zh", "previous_zh"), ("note", "note")):
+        if source in entry:
+            item[name] = entry[source]
+    if entry["flags"]:
+        item["flags"] = entry["flags"]
+    return item
+
+
 def _write_prompts(work: Path) -> None:
     style_text = (ROOT / "docs" / "06-translation-style.md").read_text(encoding="utf-8")
     glossary_only = _extract_style_sections(style_text, {"共用术语"})
@@ -633,7 +683,7 @@ def _load_compact_meta_items(work: Path, part_in: Path, platform: str, part_base
     return groups
 
 
-def export_review(platform: str, review_chunk: int = 350) -> None:
+def export_review(platform: str, review_chunk: int = 350, full: bool = False) -> None:
     if review_chunk <= 0:
         raise SystemExit("--review-chunk 必须为正整数")
     dirs = platform_dirs(platform)
@@ -701,21 +751,34 @@ def export_review(platform: str, review_chunk: int = 350) -> None:
 
     member_units = 0
     skipped_fast_adopt = 0
+    skipped_swaps: Counter[str] = Counter()
+    sampled_swaps: set[tuple[str, str]] = set()
     flagged_units = 0
     review_groups: dict[tuple, dict] = {}
     review_order: list[tuple] = []
 
+    part_groups: dict[str, list[dict]] = {}
+    swap_units: list[tuple[frozenset[tuple[str, str]], bool]] = []
     for p_in in part_inputs:
-        part_baseline = part_baselines[p_in.name]
         trans_name = p_in.name.replace("to-translate.", "translated.")
-        part_trans = part_translations[trans_name]
         groups = _load_compact_meta_items(
-            work, p_in, platform, part_baseline, full_merged, memory, exact_idx, skel_idx, lower_idx
+            work, p_in, platform, part_baselines[p_in.name], full_merged, memory, exact_idx, skel_idx, lower_idx
         )
+        part_groups[trans_name] = groups
+        for grp in groups:
+            grp["swaps"] = _word_swaps(grp.get("previous_en", grp["en"]), grp["en"])
+            swap_units += [
+                (grp["swaps"], part_translations[trans_name][m["key"]]["final"] == grp.get("previous_zh"))
+                for m in grp["members"]
+            ]
+    stable_swaps = set() if full else _stable_swaps(swap_units)
 
+    for trans_name, groups in part_groups.items():
+        part_trans = part_translations[trans_name]
         for grp in groups:
             cands = grp.get("candidates") or []
             exact_cands = {c["zh"] for c in cands if c.get("match", "exact") == "exact"}
+            swaps = grp["swaps"]
             for member in grp["members"]:
                 member_units += 1
                 rep_key = member["key"]
@@ -736,6 +799,16 @@ def export_review(platform: str, review_chunk: int = 350) -> None:
                     skipped_fast_adopt += 1
                     continue
 
+                is_swap_sample = False
+                if swaps and swaps <= stable_swaps and draft_zh == grp.get("previous_zh") and not flags:
+                    labels = [f"{a}→{b}" for a, b in sorted(swaps)]
+                    if swaps <= sampled_swaps:
+                        skipped_swaps["、".join(labels)] += 1
+                        continue
+                    sampled_swaps |= swaps
+                    is_swap_sample = True
+                    flags = [f"swap:{label}" for label in labels]
+
                 rsig = (
                     en,
                     draft_zh,
@@ -752,6 +825,7 @@ def export_review(platform: str, review_chunk: int = 350) -> None:
                         "zh": draft_zh,
                         "source": t_entry["source"],
                         "flags": flags,
+                        "swap_sample": is_swap_sample,
                         "targets": [],
                     }
                     for opt in ("one_en", "previous_en", "previous_zh"):
@@ -781,6 +855,7 @@ def export_review(platform: str, review_chunk: int = 350) -> None:
     pwidth = max(2, len(str(total_rparts)))
     r_id_width = max(3, len(str(len(queue))))
     review_files: list[str] = []
+    swap_samples: list[str] = []
 
     for idx in range(total_rparts):
         chunk_slice = queue[idx * review_chunk : (idx + 1) * review_chunk]
@@ -788,29 +863,18 @@ def export_review(platform: str, review_chunk: int = 350) -> None:
         meta_items: dict[str, dict] = {}
         for offset, entry in enumerate(chunk_slice):
             rid = f"R{idx * review_chunk + offset + 1:0{r_id_width}d}"
-            rep_keys = [t["rep_key"] for t in entry["targets"]]
-            ai_obj: dict = {
-                "k": rep_keys[0] if len(rep_keys) == 1 else rep_keys,
-                "en": entry["en"],
-                "zh": entry["zh"],
-            }
-            if "one_en" in entry:
-                ai_obj["one"] = entry["one_en"]
-            if "previous_en" in entry:
-                ai_obj["p_en"] = entry["previous_en"]
-            if "previous_zh" in entry:
-                ai_obj["p_zh"] = entry["previous_zh"]
-            if "note" in entry:
-                ai_obj["note"] = entry["note"]
-            if entry["flags"]:
-                ai_obj["flags"] = entry["flags"]
-            ai_items[rid] = ai_obj
+            ai_items[rid] = review_item([t["rep_key"] for t in entry["targets"]], entry)
             meta_items[rid] = entry
+            if entry["swap_sample"]:
+                swap_samples.append(rid)
 
         rname = f"review.part{idx + 1:0{pwidth}d}.json"
         mname = f"review.part{idx + 1:0{pwidth}d}.meta.json"
         (work / rname).write_text(
-            _dump_compact_json({"platform": platform, "part": idx + 1, "count": len(ai_items), "items": ai_items}),
+            dump_compact_json({
+                "platform": platform, "part": idx + 1, "count": len(ai_items),
+                "skipped_swaps": skipped_swaps, "items": ai_items,
+            }),
             encoding="utf-8",
         )
         (work / mname).write_text(
@@ -825,6 +889,8 @@ def export_review(platform: str, review_chunk: int = 350) -> None:
         "total_keys": total_keys,
         "member_units": member_units,
         "skipped_fast_adopt": skipped_fast_adopt,
+        "skipped_swaps": skipped_swaps,
+        "swap_samples": swap_samples,
         "reviewed_units": len(queue),
         "flagged_units": flagged_units,
         "parts_covered": parts_covered,
@@ -842,7 +908,7 @@ def export_review(platform: str, review_chunk: int = 350) -> None:
     else:
         print(
             f"导出二审包 {total_rparts} 片（待复核 {len(queue)} 组，其中预检提示 {flagged_units} 组；"
-            f"免二审精确复用 {skipped_fast_adopt} 组） → {plan_path.relative_to(root)}"
+            f"免二审精确复用 {skipped_fast_adopt} 组、固定换词 {skipped_swaps.total()} 组） → {plan_path.relative_to(root)}"
         )
 
 
@@ -856,9 +922,10 @@ def main(
     repack: bool = False,
     review: bool = False,
     review_chunk: int = 350,
+    full: bool = False,
 ) -> None:
     if review:
-        export_review(platform, review_chunk)
+        export_review(platform, review_chunk, full)
         return
 
     if chunk is not None:
@@ -1015,22 +1082,7 @@ def main(
 
         for gidx, g in enumerate(part_groups, start=1):
             cid = f"{gidx:0{id_width}d}"
-            rep_keys = [m["key"] for m in g["members"]]
-            ai_obj: dict = {
-                "k": rep_keys[0] if len(rep_keys) == 1 else rep_keys,
-                "en": g["en"],
-            }
-            if g["has_plural"]:
-                ai_obj["p"] = 1
-            if "one_en" in g:
-                ai_obj["one"] = g["one_en"]
-            if "previous_en" in g:
-                ai_obj["p_en"] = g["previous_en"]
-            if "previous_zh" in g:
-                ai_obj["p_zh"] = g["previous_zh"]
-            if g["candidates"]:
-                ai_obj["c"] = [_format_candidate_hint(c) for c in g["candidates"]]
-            ai_items[cid] = ai_obj
+            ai_items[cid] = compact_item([m["key"] for m in g["members"]], g, g["has_plural"])
 
             meta_obj: dict = {
                 "tier": g["tier"],
@@ -1075,7 +1127,7 @@ def main(
             json.dumps(raw_part, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        (work / f"compact.part{ps}.json").write_text(_dump_compact_json(compact_payload), encoding="utf-8")
+        (work / f"compact.part{ps}.json").write_text(dump_compact_json(compact_payload), encoding="utf-8")
         (work / f"compact.part{ps}.meta.json").write_text(
             json.dumps(meta_payload, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -1116,6 +1168,7 @@ if __name__ == "__main__":
     parser.add_argument("--repack", action="store_true", help="保留已通过校验的分片为 part01，将剩余条目重切为紧凑分片")
     parser.add_argument("--review", action="store_true", help="导出二审差量复核包")
     parser.add_argument("--review-chunk", type=int, default=350, help="二审包每片最大组数（默认 350）")
+    parser.add_argument("--full", action="store_true", help="配合 --review：固定换词沿用旧译的条目也全部进入复核")
     args = parser.parse_args()
     main(
         args.platform,
@@ -1125,4 +1178,5 @@ if __name__ == "__main__":
         repack=args.repack,
         review=args.review,
         review_chunk=args.review_chunk,
+        full=args.full,
     )

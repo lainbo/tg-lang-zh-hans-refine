@@ -16,7 +16,17 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from _common import CUSTOM_LANG, PLATFORMS, ROOT, SITE, fetch_export, parse_resource, platform_dirs, resource_suffix
+from _common import (
+    CUSTOM_LANG,
+    PLATFORMS,
+    ROOT,
+    SITE,
+    fetch_export,
+    open_url,
+    parse_resource,
+    platform_dirs,
+    resource_suffix,
+)
 
 COOKIE_ENV = "TG_TRANSLATIONS_COOKIE"
 # 导入预览的分组，对应网页 tr-<name>-keys-block 区块；现行流程只提交 change 组（EDIT ALL）。
@@ -81,8 +91,7 @@ class Session:
         headers = {"Cookie": self.cookie}
         if content_type:
             headers["Content-Type"] = content_type
-        with urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=300) as resp:
-            return resp.read()
+        return open_url(urllib.request.Request(url, body, headers), 300)[1]
 
     def call(self, method: str, fields: dict[str, str], file: tuple[str, bytes] | None = None) -> dict:
         fields = {"method": method, "lang": CUSTOM_LANG, "lang_pack": self.platform, **fields}
@@ -112,13 +121,15 @@ class Session:
             print(f"  已提交 {len(keys) - len(pending)}/{len(keys)}")
 
 
-def export(platform: str) -> tuple[str, bytes]:
+def export(platform: str) -> tuple[str, str, bytes]:
     name, content = fetch_export(CUSTOM_LANG, platform)
-    print(f"线上导出 {name}  SHA-256 {hashlib.sha256(content).hexdigest()}")
-    return name, content
+    sha = hashlib.sha256(content).hexdigest()
+    print(f"线上导出 {name}  SHA-256 {sha}")
+    return name, sha, content
 
 
-def main(platform: str, preview: bool) -> None:
+def main(platform: str, preview: bool) -> dict:
+    """返回统计结果：预览时为各分组的识别数量，上传后为版本、SHA-256 与核验明细。"""
     dirs = platform_dirs(platform)
     work = dirs["work"]
     path = dirs["dist"] / f"zh-Hans-custom.upload{resource_suffix(platform)}"
@@ -129,8 +140,8 @@ def main(platform: str, preview: bool) -> None:
 
     import_id, blocks = session.import_file(path.name, content)
     if preview:
-        return
-    online_name, online = export(platform)
+        return {name: len(keys) for name, keys in blocks.items()}
+    online_name, online_sha, online = export(platform)
     backup = work / manifest["archive"] / "online-before-upload.json"
     if backup.exists():
         print(f"沿用本轮已有的回滚备份 {backup}")
@@ -149,14 +160,14 @@ def main(platform: str, preview: bool) -> None:
         stalls = stalls + 1 if set(blocks["change"]) == set(changes) else 0
         changes = blocks["change"]
 
-    after_name, after = online_name, online
+    after_name, after_sha, after = online_name, online_sha, online
     if set(changes) != set(first):
         deadline = time.monotonic() + EXPORT_WAIT
         while after_name == online_name:
             if time.monotonic() > deadline:
                 raise SystemExit(f"导出仍为上传前的 {online_name}，稍后重新运行本脚本完成核验。")
             time.sleep(EXPORT_POLL)
-            after_name, after = export(platform)
+            after_name, after_sha, after = export(platform)
     exported = parse_resource(after.decode("utf-8-sig"), platform)
 
     round_all = {*manifest["added"], *manifest["changed"], *manifest.get("reviewed_existing", [])}
@@ -171,6 +182,12 @@ def main(platform: str, preview: bool) -> None:
     for label, keys in (("本轮未生效", differ), ("导入残留", changes), ("本轮以外变化", sorted(others))):
         if keys:
             print(f"{label}：{', '.join(keys)}")
+    return {
+        "before": {"filename": online_name, "sha256": online_sha},
+        "after": {"filename": after_name, "sha256": after_sha},
+        "round": len(round_keys), "same": len(same), "already_same": len(kept), "submitted": len(first),
+        "differ": differ, "residual": changes, "others": sorted(others),
+    }
 
 
 if __name__ == "__main__":

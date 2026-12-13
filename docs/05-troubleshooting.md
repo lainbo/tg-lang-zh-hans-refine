@@ -468,10 +468,10 @@ python3 scripts/export_for_ai.py tdesktop
 
 ### 模式 A：AI 有文件系统权限（Claude Code / Codex / Pi / Cursor）
 
-直接让 AI 读取仓库根目录的 `AGENTS.md` 按标准流程执行：
+日常更新直接说“更新几个平台的翻译”，AI 会读取仓库根目录的 `AGENTS.md`，按合批更新执行。大批量平台需要单独走分片流程时：
 
 ```
-请按 AGENTS.md 的《分层增量审校标准流程》完成 ios 语言包更新：
+请按 AGENTS.md 的《大批量平台：分片流程》完成 ios 语言包更新：
 1. 若尚未生成紧凑分片，运行 export_for_ai.py ios（有半截旧分片时加 --repack），读取 work/ios/compact-manifest.json
 2. 对每个待译 compact.partNN.json 派发独立子代理：首轮并行读取对应的 PROMPT.fast.md 或 PROMPT.deep.md 与该紧凑分片（不读 .meta.json，不检索外部大文件），直接写出 reply.partNN.json，随后运行 import_from_ai.py ios --part N 展开校验
 3. 初译全部通过后运行 export_for_ai.py ios --review，按 review.partNN.json 派发独立复核子代理并行读取 PROMPT.review.md 与复核分片，重点核查带 flags 项并输出差量补丁 review-patch.partNN.json（无修改输出 {}），运行 import_from_ai.py ios --review 应用补丁并更新 review.md
